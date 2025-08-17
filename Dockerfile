@@ -1,26 +1,42 @@
-FROM ubuntu:focal
+FROM ubuntu:plucky
 
-ENV DEBIAN_FRONTEND noninteractive
-ENV TZ 'Europe/Ljubljana'
+ENV DEBIAN_FRONTEND=noninteractive
+ENV TZ=Europe/Ljubljana
 
-RUN apt-get update && echo $TZ > /etc/timezone && \
-    apt-get update && apt-get install -y tzdata && \
+RUN apt update && apt install -y tzdata && \
     rm /etc/localtime && \
     ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && \
-    dpkg-reconfigure -f noninteractive tzdata && \
-    apt-get install -y openssh-server xfce4 xfce4-goodies x11vnc sudo bash xvfb && \
-    useradd -ms /bin/bash ubuntu && echo 'ubuntu:ubuntu' | chpasswd && \
-    echo "ubuntu ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers && apt-get clean
+    dpkg-reconfigure -f noninteractive tzdata
 
-USER ubuntu
-WORKDIR /home/ubuntu
+RUN apt install -y openssh-server tigervnc-standalone-server tigervnc-common cinnamon sudo primus mesa-utils mesa-vulkan-drivers dbus-x11 xterm
 
-COPY x11vnc /etc/init.d/
-COPY xvfb /etc/init.d/
-COPY entry.sh /
+RUN apt install -y xinit dconf-gsettings-backend
 
-RUN sudo chmod +x /entry.sh /etc/init.d/*
+RUN id -u ubuntu >/dev/null 2>&1 || useradd -ms /bin/bash ubuntu && \
+    echo 'ubuntu:ubuntu' | chpasswd && \
+    echo "ubuntu ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers
 
-EXPOSE 22 5900
+RUN mkdir -p /home/ubuntu/.config/tigervnc
+RUN mkdir -p /home/ubuntu/.vnc
+RUN touch /home/ubuntu/.Xauthority
+RUN echo ${VNC_PASSWORD:-ubuntu} | vncpasswd -f > /home/ubuntu/.vnc/passwd
+RUN chmod 600 /home/ubuntu/.vnc/passwd && chown -R ubuntu:ubuntu /home/ubuntu/.vnc
 
-ENTRYPOINT [ "/entry.sh" ]
+RUN echo "#!/bin/sh\n\
+export XDG_SESSION_DESKTOP=cinnamon\n\
+export XDG_SESSION_TYPE=x11\n\
+export XDG_CURRENT_DESKTOP=X-Cinnamon\n\
+export LIBGL_ALWAYS_INDIRECT=0\n\
+exec cinnamon-session" > /home/ubuntu/.xinitrc && \
+    chown ubuntu:ubuntu /home/ubuntu/.xinitrc && chmod +x /home/ubuntu/.xinitrc
+
+RUN mkdir -p /home/ubuntu/.config/dconf && \
+    chown -R ubuntu:ubuntu /home/ubuntu/.config
+
+COPY entrypoint.sh /usr/bin/entrypoint.sh
+
+RUN sudo chmod +x /usr/bin/entrypoint.sh
+
+EXPOSE 22 5901
+
+ENTRYPOINT [ "/usr/bin/entrypoint.sh" ]
